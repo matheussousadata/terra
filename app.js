@@ -1,5 +1,7 @@
 import { moistureChart } from './chart.js';
-import { readTelemetry, signIn, signOut } from './telemetry.js';
+import { getAccessToken, readTelemetry, signIn, signOut } from './telemetry.js';
+import { irrigationAdvice } from './irrigation-rules.js';
+import { currentForecast, staleReading, terraApi, weatherPanel } from './weather-panel.js';
 
 const icons = {
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -16,11 +18,12 @@ const icons = {
   pump: '<rect x="6" y="7" width="12" height="12" rx="3"/><path d="M6 12H3V9m15 4h3v5m-9-11V4m-3 0h6"/><circle cx="12" cy="13" r="2"/>',
   leaf: '<path d="M20.5 4c-6.8 0-14 2.7-14 9a5.5 5.5 0 0 0 5.5 5.5c6.3 0 8.5-7.7 8.5-14.5ZM4 21l10-10"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>',
+  rain: '<path d="M6 15a4 4 0 1 1 .7-8 5.5 5.5 0 0 1 10.6 1A3.5 3.5 0 0 1 18 15M9 15l-1 3m5-3-1 3m5-3-1 3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14-5l-2 2m0-5v5h5m-5 5a8 8 0 0 0 14 5l2-2m0 5v-5h-5"/>'
 };
 const icon = name => '<svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
 const $ = selector => document.querySelector(selector);
-const pages = { 'visao-geral': 'Visão geral', telemetria: 'Telemetria', irrigacao: 'Irrigação', dispositivos: 'Dispositivos' };
+const pages = { 'visao-geral': 'Visão geral', telemetria: 'Telemetria', clima: 'Clima e análise', irrigacao: 'Irrigação', dispositivos: 'Dispositivos' };
 const number = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const date = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
 const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
@@ -39,9 +42,12 @@ const state = {
   duration: clamp(saved.duration, 5, 120, 20),
   events: Array.isArray(saved.events) ? saved.events.filter(e => typeof e?.text === 'string' && Number.isFinite(e.at)).slice(0, 30) : []
 };
+const initialCity = typeof saved.city === 'string' && saved.city.length <= 70 ? saved.city : 'Teresina';
+const weather = { city: initialCity, draft: initialCity, loading: false, error: '', forecast: null, request: 0 };
+const analysis = { enabled: null, busy: false, error: '', result: null, request: 0 };
 function save() {
   try {
-    localStorage.setItem(settingsKey, JSON.stringify({ threshold: state.threshold, duration: state.duration, events: state.events }));
+    localStorage.setItem(settingsKey, JSON.stringify({ threshold: state.threshold, duration: state.duration, events: state.events, city: weather.city }));
     return true;
   } catch { return false; }
 }
@@ -120,17 +126,26 @@ function chartCard(rows) {
     '></canvas><div class="chart-tip" hidden></div>' + (rows.length ? '' : '<p class="chart-empty">Aguardando leituras para este período.</p>') +
     '</div><div class="legend"><span><i></i>Umidade medida</span><span><i class="threshold"></i>Meta mínima</span></div></section>';
 }
+function adviceFor(row) {
+  return irrigationAdvice({
+    soil: row?.soil, threshold: state.threshold,
+    stale: staleReading(row, state.live), rain: currentForecast(weather)
+  });
+}
 function recommendation(row) {
-  const stale = state.live && row && Date.now() - row.at > 30 * 60000;
-  const dry = row && !stale && decision(row.soil, state.threshold).dry;
-  const title = !row ? 'Aguardando leitura' : stale ? 'Leitura desatualizada' : dry ? 'Verificar necessidade de irrigação' : 'Umidade adequada';
-  const description = !row ? 'A orientação aparece assim que o sensor enviar a primeira leitura.' :
-    stale ? 'A última leitura tem mais de 30 minutos. Verifique o sensor antes de decidir.' :
-    dry ? 'O solo está abaixo da meta de ' + state.threshold + '%. Confira o cultivo antes de irrigar.' :
-    'A leitura mais recente atende à meta de ' + state.threshold + '%. Continue monitorando o solo.';
-  return '<section class="panel recommendation">' + panelHeader('Orientação de irrigação', 'Com base na última leitura') +
-    tile('leaf') + '<div class="status-box ' + (dry || stale ? 'warning' : '') + '"><h3>' + title + '</h3><p>' + description +
-    '</p></div><a class="button" href="#irrigacao">Abrir simulador</a></section>';
+  const forecast = currentForecast(weather);
+  const advice = adviceFor(row);
+  const context = forecast ? escape(forecast.place) + ' · Pico horário de ' + fmt(forecast.peak, '%') + ' nas próximas 6h' :
+    weather.loading ? 'Consultando previsão…' : 'Previsão indisponível';
+  return '<section class="panel recommendation">' + panelHeader('Orientação de irrigação', context) +
+    tile('leaf') + '<div class="status-box ' + (advice.warning ? 'warning' : '') + '"><h3>' + advice.title + '</h3><p>' + advice.detail +
+    '</p></div><a class="button" href="#clima">Ver clima e análise</a></section>';
+}
+function climate(rows) {
+  return hero('Clima e análise', 'Compare a umidade do solo com a previsão de chuva antes de irrigar.', 'Apoio à irrigação') +
+    weatherPanel({
+      weather, analysis, row: rows[0], live: state.live, threshold: state.threshold, advice: adviceFor(rows[0]), escape, fmt
+    });
 }
 function activity(rows) {
   const events = state.live ? rows.slice(0, 3).map(row => ({ at: row.at, text: 'Leitura recebida de ' + row.device }))
@@ -243,7 +258,7 @@ function render() {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  const views = { 'visao-geral': overview, telemetria: (_, points) => telemetry(points), irrigacao: irrigation, dispositivos: devices };
+  const views = { 'visao-geral': overview, telemetria: (_, points) => telemetry(points), clima: climate, irrigacao: irrigation, dispositivos: devices };
   const notice = state.error ? '<p class="notice" role="status">' + escape(state.error) + '</p>' : '';
   main.innerHTML = notice + views[page](rows, filtered);
   const canvas = $('canvas');
@@ -253,10 +268,16 @@ function render() {
     render();
     main.querySelector('[data-range="' + state.range + '"]')?.focus();
   }));
-  $('#device-select')?.addEventListener('change', event => { state.device = event.target.value; render(); $('#device-select')?.focus(); });
+  $('#device-select')?.addEventListener('change', event => { state.device = event.target.value; resetAnalysis(); render(); $('#device-select')?.focus(); });
   $('#refresh')?.addEventListener('click', () => sync(true));
   $('#export')?.addEventListener('click', () => { exportCsv(filtered); toast('CSV exportado.'); });
   $('#devices-connection')?.addEventListener('click', connection);
+  $('#weather-city')?.addEventListener('input', event => { weather.draft = event.target.value; });
+  $('#weather-city-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    loadWeather(weather.draft.trim());
+  });
+  $('#analyze-rain')?.addEventListener('click', () => analyzeRain(rows[0]));
   if (page === 'irrigacao') {
     updateSimulation();
     main.querySelectorAll('input[type="range"]').forEach(input => input.addEventListener('input', () => {
@@ -266,6 +287,7 @@ function render() {
     $('#settings-form').addEventListener('submit', event => {
       event.preventDefault();
       state.threshold = Number($('#threshold').value);
+      resetAnalysis();
       toast(save() ? 'Preferências salvas.' : 'Meta atualizada nesta sessão.');
       updateSimulation();
     });
@@ -279,6 +301,74 @@ function render() {
   }
 }
 
+function resetAnalysis() {
+  Object.assign(analysis, { busy: false, error: '', result: null, request: analysis.request + 1 });
+}
+
+function refreshWeatherView() {
+  if (['visao-geral', 'clima'].includes(currentPage())) {
+    const active = document.activeElement;
+    const editingCity = active?.id === 'weather-city';
+    render();
+    if (editingCity) $('#weather-city')?.focus({ preventScroll: true });
+  }
+}
+
+async function loadWeather(city) {
+  const request = ++weather.request;
+  if (city !== weather.city) {
+    weather.forecast = null;
+    resetAnalysis();
+  }
+  Object.assign(weather, { loading: true, error: '' });
+  refreshWeatherView();
+  try {
+    const forecast = await terraApi('/api/weather?' + new URLSearchParams({ city }));
+    if (request !== weather.request) return;
+    Object.assign(weather, { city, forecast });
+    save();
+  } catch (error) {
+    if (request !== weather.request) return;
+    weather.error = error.message;
+  } finally {
+    if (request === weather.request) {
+      weather.loading = false;
+      refreshWeatherView();
+    }
+  }
+}
+
+async function analyzeRain(row) {
+  const forecast = currentForecast(weather);
+  if (analysis.busy || !state.live || !row || !forecast || staleReading(row, state.live)) return;
+  const request = ++analysis.request;
+  const threshold = state.threshold;
+  Object.assign(analysis, { busy: true, error: '', result: null });
+  render();
+  try {
+    const token = await getAccessToken();
+    if (request !== analysis.request) return;
+    const { summary } = await terraApi('/api/analysis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ soil: row.soil, threshold, peak: forecast.peak, total: forecast.total })
+    });
+    if (request !== analysis.request) return;
+    analysis.result = {
+      summary,
+      context: forecast.place + ' · Leitura de ' + date.format(row.at) + ' · Solo ' + fmt(row.soil, '%') + ' · Meta ' + fmt(threshold, '%')
+    };
+  } catch (error) {
+    if (request !== analysis.request) return;
+    analysis.error = error.message;
+  } finally {
+    if (request === analysis.request) {
+      analysis.busy = false;
+      if (currentPage() === 'clima') render();
+    }
+  }
+}
+
 async function sync(manual = false) {
   if (!state.live || state.busy) return;
   const connection = state.connection;
@@ -288,7 +378,11 @@ async function sync(manual = false) {
     const rows = await readTelemetry();
     if (connection !== state.connection) return;
     state.readings = rows;
-    if (!rows.some(row => row.device === state.device)) state.device = rows[0]?.device || '';
+    if (!rows.some(row => row.device === state.device)) {
+      const nextDevice = rows[0]?.device || '';
+      if (nextDevice !== state.device) resetAnalysis();
+      state.device = nextDevice;
+    }
     state.lastSync = Date.now();
     state.error = '';
     if (manual) toast('Leituras atualizadas.');
@@ -299,13 +393,15 @@ async function sync(manual = false) {
   } finally {
     if (connection === state.connection) {
       state.busy = false;
-      if (manual || currentPage() !== 'irrigacao') render();
+      if (manual || !['irrigacao', 'clima'].includes(currentPage()) ||
+        (currentPage() === 'clima' && document.activeElement?.id !== 'weather-city')) render();
     }
   }
 }
 function connection() {
   if (state.live) {
     signOut();
+    resetAnalysis();
     Object.assign(state, { live: false, readings: [], device: '', error: '', lastSync: null, busy: false });
     state.connection++;
     render();
@@ -358,3 +454,8 @@ window.addEventListener('hashchange', () => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 setInterval(() => { if (!document.hidden) sync(); }, 15000);
 render();
+loadWeather(weather.city);
+terraApi('/api/analysis').then(data => { analysis.enabled = data.enabled === true; }).catch(() => {
+  analysis.enabled = false;
+}).finally(() => { if (currentPage() === 'clima') render(); });
+setInterval(() => { if (!document.hidden && !weather.loading) loadWeather(weather.city); }, 15 * 60000);

@@ -33,3 +33,13 @@ O painel abre com leituras demonstrativas. A aba Irrigação permite testar umid
 ```
 
 Apenas `device_id` e `soil_pct` são obrigatórios. Umidade é percentual de 0 a 100 e temperatura é em Celsius. Calibre a leitura analógica do solo no firmware antes de converter para percentual.
+
+## Clima e análise
+
+**Clima e análise** consulta a [Open-Meteo](https://open-meteo.com/) para o município do cultivo, com Teresina como padrão. A API é gratuita para uso não comercial, com atribuição. O painel usa seis intervalos horários. Exibe a maior probabilidade horária e a soma do volume previsto. O pico horário não é uma probabilidade acumulada.
+
+A orientação compara a meta do solo com a leitura recente e a previsão. Os limiares de 20% (solo muito seco), 65% (pico horário) e 1 mm (volume previsto em seis horas) são parâmetros didáticos configurados no código. O painel não envia comandos à bomba.
+
+Para habilitar **Analisar com Gemini**, gere uma chave em [Google AI Studio](https://aistudio.google.com/app/apikey) em um projeto no plano gratuito e defina `GEMINI_API_KEY` em **Vercel → Settings → Environment Variables → Production**. Publique uma nova versão após salvar. O endpoint exige uma sessão Supabase e a interface usa a leitura recente. Somente os valores de umidade, meta, probabilidade e volume previstos, mais a orientação derivada, são enviados ao Gemini. Confira a [política de uso de dados e preços do plano](https://ai.google.dev/gemini-api/docs/pricing).
+
+A interface pode rodar com o servidor estático descrito acima. Para testar os endpoints locais junto com a interface, execute `vercel dev` na raiz com a CLI da Vercel.
