@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14251c">
+  <meta name="description" content="TERRA, painel de monitoramento de solo e irrigação com IoT.">
+  <title>TERRA | Monitoramento de irrigação</title>
+  <link rel="icon" href="./assets/terra.webp" type="image/webp">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir para o painel</a>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#visao-geral">
+      <img src="./assets/terra.webp" alt="" width="43" height="43">
+      <span><strong>TERRA</strong><small>AGRICULTURA CONECTADA</small></span>
+    </a>
+    <nav aria-label="Navegação do painel">
+      <span class="nav-label">Monitoramento</span>
+      <a href="#visao-geral" data-page="visao-geral" data-icon="dashboard">Visão geral</a>
+      <a href="#telemetria" data-page="telemetria" data-icon="activity">Telemetria</a>
+      <a href="#irrigacao" data-page="irrigacao" data-icon="drop">Irrigação</a>
+      <a href="#dispositivos" data-page="dispositivos" data-icon="chip">Dispositivos</a>
+    </nav>
+    <div class="side-footer">
+      <div class="side-mode"><span class="mode-symbol" data-icon="layers"></span><div><b id="side-mode-title">Ambiente de teste</b><small id="side-mode-description">Dados simulados</small></div></div>
+      <div class="side-caption">TERRA IoT</div>
+    </div>
+  </aside>
+  <div class="shell">
+    <header class="topbar">
+      <div class="breadcrumb"><button id="menu" class="icon-button" data-icon="menu" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false"></button><span>Painel</span><span aria-hidden="true">/</span><b id="crumb">Visão geral</b></div>
+      <div class="header-actions"><span class="source-pill" id="source-pill"><i></i><span>Simulação</span></span><button class="button compact" id="connection" data-icon="link">Conectar sensores</button></div>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form">
+      <div class="dialog-head"><h2 id="login-title">Acessar telemetria</h2><button type="button" class="icon-button" id="close-login" data-icon="close" aria-label="Fechar"></button></div>
+      <p>Entre com a conta do projeto TERRA no Supabase para ver as leituras dos seus sensores.</p>
+      <label>E-mail<input id="email" name="email" type="email" autocomplete="username" required></label>
+      <label>Senha<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+      <button id="sign-in" class="button primary" type="submit">Entrar no painel</button>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>Ative o JavaScript para acessar o painel TERRA.</noscript>
+</body>
+</html>
