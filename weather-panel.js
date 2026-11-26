@@ -4,6 +4,13 @@ const readingAgeLimit = 30 * 60000;
 export const currentForecast = weather =>
   weather.forecast && Date.now() - weather.forecast.fetchedAt < forecastAgeLimit ? weather.forecast : null;
 
+export function currentTemperature(forecast) {
+  const temperature = forecast?.temperature;
+  if (!temperature || Date.now() - temperature.at > forecastAgeLimit) return null;
+  const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: forecast.timezone, hour: '2-digit', minute: '2-digit' });
+  return { celsius: temperature.celsius, place: forecast.place, time: clock.format(temperature.at) };
+}
+
 export const staleReading = (row, live) =>
   Boolean(live && row && Date.now() - row.at > readingAgeLimit);
 
@@ -18,11 +25,16 @@ export function weatherPanel({ weather, analysis, row, live, threshold, advice, 
   const forecast = currentForecast(weather);
   const status = weather.loading ? 'Consultando previsão…' : weather.error || 'Previsão indisponível.';
   const location = '<section class="panel"><div class="weather-head"><div><h2>Local do cultivo</h2>' +
-    '<p class="sub">Selecione o município para consultar a previsão de chuva.</p></div>' +
+    '<p class="sub">Selecione o município para consultar a temperatura atual e a previsão de chuva.</p></div>' +
     '<form id="weather-city-form" class="weather-form"><label for="weather-city">Município<input id="weather-city" type="search" required minlength="2" maxlength="70" value="' +
     escape(weather.draft) + '"></label><button class="button primary" type="submit">Consultar</button></form></div>' +
     '<p class="sub" role="status">' + escape(weather.loading || weather.error || !forecast ? status : forecast.place) + '</p></section>';
   const source = '<a class="text-link" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>';
+  const temperature = currentTemperature(forecast);
+  const conditions = '<section class="panel"><div class="panel-head"><div><h2>Temperatura externa atual</h2>' +
+    '<p class="sub">' + (temperature ? escape(temperature.place) + ' · Referência às ' + temperature.time :
+      weather.loading ? 'Consultando temperatura…' : 'Temperatura indisponível.') +
+    '</p></div>' + source + '</div><div class="kpi-value">' + fmt(temperature?.celsius, ' °C') + '</div></section>';
   let rainCard = '<section class="panel"><h2>Chuva nas próximas 6 horas</h2><p class="sub">' + escape(status) + '</p></section>';
   if (forecast) {
     const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: forecast.timezone, hour: '2-digit', minute: '2-digit' });
@@ -51,5 +63,5 @@ export function weatherPanel({ weather, analysis, row, live, threshold, advice, 
   const ai = '<section class="panel recommendation"><div><h2>Análise com IA</h2><p class="sub">' + aiStatus +
     '</p></div>' + aiResult + (analysis.error ? '<p class="form-error" role="status">' + escape(analysis.error) + '</p>' : '') +
     aiButton + '</section>';
-  return location + rainCard + '<div class="split">' + comparison + ai + '</div>';
+  return location + conditions + rainCard + '<div class="split">' + comparison + ai + '</div>';
 }

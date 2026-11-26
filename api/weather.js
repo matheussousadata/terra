@@ -25,6 +25,8 @@ export default async function handler(req, res) {
     const forecast = await openMeteo('https://api.open-meteo.com/v1/forecast', {
       latitude: String(place.latitude),
       longitude: String(place.longitude),
+      current: 'temperature_2m',
+      temperature_unit: 'celsius',
       hourly: 'precipitation_probability,rain,showers',
       timeformat: 'unixtime',
       forecast_hours: '8'
@@ -37,11 +39,16 @@ export default async function handler(req, res) {
       return [{ end, chance, mm: Math.round((rain + showers) * 100) / 100 }];
     });
     if (hours.length !== 6) throw new Error('Previsão horária incompleta');
-    res.setHeader('Cache-Control', 'public, s-maxage=900, stale-while-revalidate=120');
+    const current = forecast.current;
+    const temperature = Number.isFinite(current?.temperature_2m) && Number.isFinite(current?.time)
+      ? { celsius: current.temperature_2m, at: current.time * 1000 }
+      : null;
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=60');
     return res.status(200).json({
       place: [place.name, place.admin1].filter(Boolean).join(' · '),
       timezone: place.timezone || 'America/Sao_Paulo',
       fetchedAt: Date.now(),
+      temperature,
       hours,
       peak: Math.max(...hours.map(h => h.chance)),
       total: Math.round(hours.reduce((sum, h) => sum + h.mm, 0) * 100) / 100

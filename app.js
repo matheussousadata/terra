@@ -1,7 +1,7 @@
 import { moistureChart } from './chart.js';
 import { getAccessToken, readTelemetry, signIn, signOut } from './telemetry.js';
 import { irrigationAdvice } from './irrigation-rules.js';
-import { currentForecast, staleReading, terraApi, weatherPanel } from './weather-panel.js';
+import { currentForecast, currentTemperature, staleReading, terraApi, weatherPanel } from './weather-panel.js';
 
 const icons = {
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -111,8 +111,12 @@ function metric(label, type, tone, value, unit, detail) {
 }
 function kpis(row) {
   const pump = row?.pump == null ? null : row.pump ? 'Ligada' : 'Desligada';
-  return '<section class="kpis" aria-label="Indicadores do sensor">' +
-    metric('Temperatura do ar', 'temp', 'amber', row?.temp, '°C', 'Temperatura ambiente') +
+  const outside = currentTemperature(currentForecast(weather));
+  const outsideDetail = outside ? escape(outside.place) + ' · ' + outside.time :
+    weather.loading ? 'Consultando Open-Meteo…' : 'Open-Meteo · Indisponível';
+  return '<section class="kpis" aria-label="Indicadores do clima e do sensor">' +
+    metric('Temperatura externa', 'temp', 'amber', outside?.celsius, '°C', outsideDetail) +
+    metric('Temperatura no sensor', 'temp', '', row?.temp, '°C', state.live ? 'Leitura do dispositivo' : 'Leitura simulada') +
     metric('Umidade do ar', 'wind', 'blue', row?.air, '%', 'Umidade relativa') +
     metric('Bomba de água', 'pump', '', pump, '', 'Estado na última leitura') + '</section>';
 }
@@ -466,4 +470,4 @@ loadWeather(weather.city);
 terraApi('/api/analysis').then(data => { analysis.enabled = data.enabled === true; }).catch(() => {
   analysis.enabled = false;
 }).finally(() => { if (currentPage() === 'clima') render(); });
-setInterval(() => { if (!document.hidden && !weather.loading) loadWeather(weather.city); }, 15 * 60000);
+setInterval(() => { if (!document.hidden && !weather.loading) loadWeather(weather.city); }, 5 * 60000);
