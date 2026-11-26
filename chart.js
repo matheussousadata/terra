@@ -22,10 +22,10 @@ export function moistureChart(canvas, tip, rows, end, hours, threshold) {
     const y = value => bottom - value / 100 * (bottom - top);
     const x = at => left + (at - start) / (end - start) * (right - left);
     ctx.font = '11px system-ui';
-    ctx.fillStyle = '#56685c';
+    ctx.fillStyle = '#babbaf';
     ctx.textAlign = 'left';
     for (const tick of [0, 25, 50, 75, 100]) {
-      ctx.strokeStyle = '#e2e9e1';
+      ctx.strokeStyle = '#373a33';
       ctx.beginPath();
       ctx.moveTo(left, y(tick));
       ctx.lineTo(right, y(tick));
@@ -33,7 +33,7 @@ export function moistureChart(canvas, tip, rows, end, hours, threshold) {
       ctx.fillText(tick + '%', 0, y(tick) + 4);
     }
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = '#a57838';
+    ctx.strokeStyle = '#f4d69a';
     ctx.beginPath();
     ctx.moveTo(left, y(threshold));
     ctx.lineTo(right, y(threshold));
@@ -50,8 +50,8 @@ export function moistureChart(canvas, tip, rows, end, hours, threshold) {
     if (!points.length) return;
     const trace = () => points.forEach(([px, py], index) => index ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
     const fill = ctx.createLinearGradient(0, top, 0, bottom);
-    fill.addColorStop(0, '#62a87665');
-    fill.addColorStop(1, '#62a87608');
+    fill.addColorStop(0, '#cce2b250');
+    fill.addColorStop(1, '#cce2b205');
     ctx.beginPath();
     trace();
     ctx.lineTo(points.at(-1)[0], bottom);
@@ -62,13 +62,13 @@ export function moistureChart(canvas, tip, rows, end, hours, threshold) {
     ctx.beginPath();
     trace();
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#327950';
+    ctx.strokeStyle = '#cce2b2';
     ctx.lineJoin = 'round';
     ctx.stroke();
     const [px, py] = points[selected] || points.at(-1);
     if (selected >= 0) {
       ctx.lineWidth = 1;
-      ctx.strokeStyle = '#8aa691';
+      ctx.strokeStyle = '#838b7b';
       ctx.beginPath();
       ctx.moveTo(px, top);
       ctx.lineTo(px, bottom);
@@ -76,7 +76,7 @@ export function moistureChart(canvas, tip, rows, end, hours, threshold) {
     }
     ctx.beginPath();
     ctx.arc(px, py, 4, 0, 2 * Math.PI);
-    ctx.fillStyle = '#327950';
+    ctx.fillStyle = '#cce2b2';
     ctx.fill();
     if (selected >= 0) {
       tip.textContent = times.day.format(ordered[selected].at) + ' · ' + times.short.format(ordered[selected].at) + ' · ' + ordered[selected].soil + '%';

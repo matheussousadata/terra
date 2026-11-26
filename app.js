@@ -112,7 +112,6 @@ function metric(label, type, tone, value, unit, detail) {
 function kpis(row) {
   const pump = row?.pump == null ? null : row.pump ? 'Ligada' : 'Desligada';
   return '<section class="kpis" aria-label="Indicadores do sensor">' +
-    metric('Umidade do solo', 'drop', '', row?.soil, '%', 'Meta mínima · ' + state.threshold + '%') +
     metric('Temperatura do ar', 'temp', 'amber', row?.temp, '°C', 'Temperatura ambiente') +
     metric('Umidade do ar', 'wind', 'blue', row?.air, '%', 'Umidade relativa') +
     metric('Bomba de água', 'pump', '', pump, '', 'Estado na última leitura') + '</section>';
@@ -121,7 +120,7 @@ function chartCard(rows) {
   const range = [6, 24, 168].map(hours => '<button type="button" data-range="' + hours +
     '" aria-pressed="' + (state.range === hours) + '">' + (hours === 168 ? '7 dias' : hours + 'h') + '</button>').join('');
   const description = rows.length ? rows.length + (rows.length === 1 ? ' leitura no período' : ' leituras no período') : 'Sem leituras neste período';
-  return '<section class="panel">' + panelHeader('Umidade do solo', description, '<div class="segments" aria-label="Período do gráfico">' + range + '</div>') +
+  return '<section class="panel">' + panelHeader('Histórico de umidade do solo', description, '<div class="segments" aria-label="Período do gráfico">' + range + '</div>') +
     '<div class="plot"><canvas aria-label="Histórico de umidade do solo" role="img"' + (rows.length ? '' : ' hidden') +
     '></canvas><div class="chart-tip" hidden></div>' + (rows.length ? '' : '<p class="chart-empty">Aguardando leituras para este período.</p>') +
     '</div><div class="legend"><span><i></i>Umidade medida</span><span><i class="threshold"></i>Meta mínima</span></div></section>';
@@ -135,10 +134,12 @@ function adviceFor(row) {
 function recommendation(row) {
   const forecast = currentForecast(weather);
   const advice = adviceFor(row);
-  const context = forecast ? escape(forecast.place) + ' · Pico horário de ' + fmt(forecast.peak, '%') + ' nas próximas 6h' :
+  const context = forecast ? escape(forecast.place) + ' · Próximas 6 horas' :
     weather.loading ? 'Consultando previsão…' : 'Previsão indisponível';
-  return '<section class="panel recommendation">' + panelHeader('Orientação de irrigação', context) +
-    tile('leaf') + '<div class="status-box ' + (advice.warning ? 'warning' : '') + '"><h3>' + advice.title + '</h3><p>' + advice.detail +
+  const rain = forecast ? '<dl class="forecast-stats"><div><dt>Maior chance horária</dt><dd>' + fmt(forecast.peak, '%') +
+    '</dd></div><div><dt>Volume previsto</dt><dd>' + fmt(forecast.total, ' mm') + '</dd></div></dl>' : '';
+  return '<section class="panel recommendation">' + panelHeader('Orientação de rega', context) +
+    rain + '<div class="status-box ' + (advice.warning ? 'warning' : '') + '"><h3>' + advice.title + '</h3><p>' + advice.detail +
     '</p></div><a class="button" href="#clima">Ver clima e análise</a></section>';
 }
 function climate(rows) {
@@ -158,10 +159,17 @@ function activity(rows) {
 }
 function overview(rows, filtered) {
   const latest = rows[0];
-  const meta = '<div class="hero-meta">' + icon('clock') + '<div><b>' +
-    (latest ? clock.format(latest.at) + ' · BRT' : 'Sem leitura') + '</b><span>Última leitura</span></div></div>';
-  return hero('Visão geral', 'Acompanhe as condições do solo e o estado da irrigação.', 'Estação de monitoramento', meta) +
-    kpis(latest) + '<div class="split">' + chartCard(filtered) + recommendation(latest) + '</div>' + activity(rows);
+  const readingTime = latest ? '<time datetime="' + new Date(latest.at).toISOString() + '">' +
+    clock.format(latest.at) + ' · BRT</time>' : 'Sem leitura';
+  const scale = latest ? '<meter min="0" max="100" value="' + latest.soil +
+    '" aria-label="Umidade do solo"></meter>' : '';
+  const soilCard = '<div class="soil-feature"><div class="soil-feature-head">' + icon('drop') +
+    '<h2>Umidade do solo</h2><span>' + readingTime + '</span></div><strong class="soil-value">' +
+    fmt(latest?.soil, '%') + '</strong>' + scale + '<span class="soil-target">Meta mínima de ' + fmt(state.threshold, '%') +
+    '</span></div>';
+  return '<section class="hero overview-hero"><div><h1>Visão geral</h1><p>Monitore o solo e saiba quando avaliar a próxima rega.</p></div>' +
+    soilCard + '</section>' + kpis(latest) + '<div class="split overview-split">' +
+    recommendation(latest) + chartCard(filtered) + '</div>' + activity(rows);
 }
 function deviceSelect() {
   const devices = [...new Set(allRows().map(row => row.device))];
