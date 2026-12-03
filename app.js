@@ -1,4 +1,4 @@
-import { pumpControls, bindPumpControls } from './pump-controls.js';
+import { pumpControls, bindPumpControls, getPumpState } from './pump-controls.js';
 import { moistureChart } from './chart.js';
 import { readTelemetry } from './telemetry.js';
 import { irrigationAdvice } from './irrigation-rules.js';
@@ -106,12 +106,23 @@ function panelHeader(title, detail, action = '') {
 function hero(title, detail, eyebrow, meta = '') {
   return '<section class="hero"><div><div class="eyebrow">' + eyebrow + '</div><h1>' + title + '</h1><p>' + detail + '</p></div>' + meta + '</section>';
 }
-function metric(label, type, tone, value, unit, detail) {
-  return '<article class="kpi"><div class="kpi-head">' + tile(type, tone) + label + '</div><div class="kpi-value">' +
+function metric(label, type, tone, value, unit, detail, id = '') {
+  return '<article class="kpi"' + (id ? ' id="' + id + '"' : '') + '><div class="kpi-head">' + tile(type, tone) + label + '</div><div class="kpi-value">' +
     fmt(value) + (value != null && unit ? '<small>' + unit + '</small>' : '') + '</div><p>' + detail + '</p></article>';
 }
+function pumpMetric(row) {
+  const usb = getPumpState();
+  if (usb.connected) {
+    const value = usb.on == null ? 'Aguardando estado' : usb.on ? 'Ligada' : 'Desligada';
+    const detail = usb.led == null ? 'Aguardando confirmação do ESP32 por USB' :
+      'USB · LED ' + (usb.led ? 'aceso' : 'apagado') + ' · GPIO' + usb.gpioLed;
+    return metric('Bomba / LED', 'pump', '', value, '', detail, 'pump-kpi');
+  }
+  const value = state.live && row?.pump != null ? (row.pump ? 'Ligada' : 'Desligada') : 'Sem conexão USB';
+  const detail = state.live && row ? 'Último registro · ' + date.format(row.at) : 'Conecte o ESP32 na aba Irrigação';
+  return metric('Bomba / LED', 'pump', '', value, '', detail, 'pump-kpi');
+}
 function kpis(row) {
-  const pump = row?.pump == null ? null : row.pump ? 'Ligada' : 'Desligada';
   const outside = currentTemperature(currentForecast(weather));
   const outsideDetail = outside ? escape(outside.place) + ' · ' + outside.time :
     weather.loading ? 'Consultando Open-Meteo…' : 'Open-Meteo · Indisponível';
@@ -119,7 +130,7 @@ function kpis(row) {
     metric('Temperatura externa', 'temp', 'amber', outside?.celsius, '°C', outsideDetail) +
     metric('Temperatura no sensor', 'temp', '', row?.temp, '°C', state.live ? 'Leitura do dispositivo' : 'Leitura simulada') +
     metric('Umidade do ar', 'wind', 'blue', row?.air, '%', 'Umidade relativa') +
-    metric('Bomba de água', 'pump', '', pump, '', 'Estado na última leitura') + '</section>';
+    pumpMetric(row) + '</section>';
 }
 function chartCard(rows) {
   const range = [6, 24, 168].map(hours => '<button type="button" data-range="' + hours +
@@ -416,6 +427,10 @@ window.addEventListener('hashchange', () => {
   render();
   $('#main').focus({ preventScroll: true });
   window.scrollTo(0, 0);
+});
+document.addEventListener('terra-pump-state', () => {
+  const card = $('#pump-kpi');
+  if (card) card.outerHTML = pumpMetric(activeRows()[0]);
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 setInterval(() => { if (!document.hidden) sync(); }, 15000);
