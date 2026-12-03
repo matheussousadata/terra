@@ -43,3 +43,7 @@ A orientação compara a meta do solo com a leitura recente e a previsão. Os li
 Para habilitar **Analisar com Gemini**, gere uma chave em [Google AI Studio](https://aistudio.google.com/app/apikey) em um projeto no plano gratuito e defina `GEMINI_API_KEY` em **Vercel → Settings → Environment Variables → Production**. Publique uma nova versão após salvar. O endpoint funciona sem login e usa uma cota global de 20 solicitações por dia em UTC. Configure também `TERRA_ANALYSIS_TOKEN` como segredo de produção e armazene apenas seu SHA-256 em `terra_private.analysis_quota.token_hash`. O painel aceita a leitura recente ou usa uma leitura identificada como simulação. Somente os valores de umidade, meta, probabilidade e volume previstos, mais a orientação derivada, são enviados ao Gemini. Confira a [política de uso de dados e preços do plano](https://ai.google.dev/gemini-api/docs/pricing).
 
 A interface pode rodar com o servidor estático descrito acima. Para testar os endpoints locais junto com a interface, execute `vercel dev` na raiz com a CLI da Vercel.
+
+## ESP32 autônomo e bomba com timer
+
+O firmware está em `firmware/Terra_ESP32`. Consulte `firmware/README.md` para instalação, configuração e validação da montagem. O controle manual do painel usa USB serial no Chrome ou Edge. A decisão automática roda no ESP32 e usa a medição local e a previsão recente. A análise textual do Gemini é enviada ao painel com a telemetria.

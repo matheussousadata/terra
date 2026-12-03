@@ -1,3 +1,4 @@
+import { pumpControls, bindPumpControls } from './pump-controls.js';
 import { moistureChart } from './chart.js';
 import { readTelemetry } from './telemetry.js';
 import { irrigationAdvice } from './irrigation-rules.js';
@@ -149,7 +150,7 @@ function recommendation(row) {
 function climate(rows) {
   return hero('Clima e análise', 'Compare a umidade do solo com a previsão de chuva antes de irrigar.', 'Apoio à irrigação') +
     weatherPanel({
-      weather, analysis, row: rows[0], live: state.live, threshold: state.threshold, advice: adviceFor(rows[0]), escape, fmt
+      weather, analysis, row: rows[0], automatic: rows.find(row => row.summary), live: state.live, threshold: state.threshold, advice: adviceFor(rows[0]), escape, fmt
     });
 }
 function activity(rows) {
@@ -219,7 +220,7 @@ function slider(id, label, min, max, value, unit) {
 }
 function irrigation(rows) {
   return hero('Irrigação', 'Ajuste a meta de umidade e teste cenários de rega.', 'Laboratório de irrigação') +
-    '<div class="notice">Os controles desta página são de simulação. Nenhum comando é enviado à bomba.</div><div class="split"><section class="panel">' +
+    pumpControls() + '<div class="notice">O laboratório abaixo usa dados simulados. Para operar a bomba, use o controle USB acima.</div><div class="split"><section class="panel">' +
     panelHeader('Cenário de teste', 'A recomendação considera umidade, tendência de queda e chance de chuva.') +
     '<form id="simulate-form" class="form-stack"><div class="form-row">' + slider('soil', 'Umidade atual', 0, 100, Math.round(rows[0]?.soil ?? 38), '%') +
     slider('rain', 'Chance de chuva', 0, 100, 30, '%') + slider('decline', 'Queda prevista', 0, 30, 7, ' p.p.') +
@@ -288,6 +289,7 @@ function render() {
   });
   $('#analyze-rain')?.addEventListener('click', () => analyzeRain(rows[0]));
   if (page === 'irrigacao') {
+    bindPumpControls(main);
     updateSimulation();
     main.querySelectorAll('input[type="range"]').forEach(input => input.addEventListener('input', () => {
       $('#' + input.id + '-out').textContent = input.value + input.dataset.unit;

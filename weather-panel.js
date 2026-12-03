@@ -21,7 +21,7 @@ export async function terraApi(url, options = {}) {
   return data;
 }
 
-export function weatherPanel({ weather, analysis, row, live, threshold, advice, escape, fmt }) {
+export function weatherPanel({ weather, analysis, row, automatic, live, threshold, advice, escape, fmt }) {
   const forecast = currentForecast(weather);
   const status = weather.loading ? 'Consultando previsão…' : weather.error || 'Previsão indisponível.';
   const location = '<section class="panel"><div class="weather-head"><div><h2>Local do cultivo</h2>' +
@@ -60,8 +60,12 @@ export function weatherPanel({ weather, analysis, row, live, threshold, advice, 
     (analysis.busy ? ' disabled' : '') + '>' + (analysis.busy ? 'Analisando…' : 'Analisar com Gemini') + '</button>' : '';
   const aiResult = analysis.result ? '<div class="status-box"><h3>Análise gerada</h3><p>' +
     escape(analysis.result.summary) + '</p><p>' + escape(analysis.result.context) + '</p></div>' : '';
+  const automaticResult = automatic?.summary ? '<div class="status-box"><h3>Análise automática do ESP32</h3><p>' +
+    escape(automatic.summary) + '</p><p>' +
+    new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Fortaleza' }).format(automatic.at) +
+    '</p></div>' : '';
   const ai = '<section class="panel recommendation"><div><h2>Análise com IA</h2><p class="sub">' + aiStatus +
-    '</p></div>' + aiResult + (analysis.error ? '<p class="form-error" role="status">' + escape(analysis.error) + '</p>' : '') +
+    '</p></div>' + automaticResult + aiResult + (analysis.error ? '<p class="form-error" role="status">' + escape(analysis.error) + '</p>' : '') +
     aiButton + '</section>';
   return location + conditions + rainCard + '<div class="split">' + comparison + ai + '</div>';
 }
