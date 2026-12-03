@@ -8,7 +8,7 @@ Use o Monitor Serial em 115200 baud com final de linha **Nova linha**. O limite 
 
 A telemetria codifica a classificação como índice de 100 (úmido), 0 (seco) e 50 (limite). Esses valores não estimam o percentual real de água no solo. Leituras fora do intervalo ADC 30 a 4065 continuam inválidas. O sensor fica no GPIO34.
 
-Teste primeiro com a alimentação da bomba desconectada. A saída física vem desabilitada. Depois de validar em bancada fonte, lógica ativa em HIGH, driver com pull-down e proteção da bomba, altere `HABILITAR_BOMBA` para `true` e grave novamente. Confirme que o timer interrompe o pulso.
+Teste primeiro com a alimentação da bomba desconectada. A saída física está habilitada com `HABILITAR_BOMBA = true`. Antes de energizar a bomba, valide em bancada fonte, lógica ativa em HIGH, driver com pull-down e proteção da bomba. Ao reiniciar, o automático aguarda leitura e previsão válidas para avaliar a rega. Confirme que o timer interrompe o pulso.
 
 ## Operação
 
