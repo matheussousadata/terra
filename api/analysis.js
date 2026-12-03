@@ -41,7 +41,7 @@ export default async function handler(req, res) {
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { maxOutputTokens: 300, temperature: 0.2, thinkingConfig: { thinkingLevel: 'MINIMAL' } }
       }),
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(18000)
     });
     if (result.status === 429) return res.status(429).json({ error: 'Limite do Gemini atingido. A orientação por regras continua disponível.' });
     if (!result.ok) return res.status(502).json({ error: 'O Gemini está indisponível. Confira a configuração e tente novamente.' });
@@ -49,7 +49,8 @@ export default async function handler(req, res) {
     const summary = response.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join(' ').trim();
     if (!summary) return res.status(502).json({ error: 'O Gemini não retornou uma análise.' });
     return res.status(200).json({ summary: summary.slice(0, 1400) });
-  } catch {
+  } catch (error) {
+    console.warn('Terra analysis request failed', error.name);
     return res.status(502).json({ error: 'Não foi possível consultar a IA agora.' });
   }
 }
