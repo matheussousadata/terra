@@ -1,2 +1,2 @@
-export const supabaseUrl = 'https://ldglfmizudpypnqmocrb.supabase.co';
-export const publishableKey = 'sb_publishable_2U5YVx33JoS-50zDEcG8kw_sI77N4eW';
+export const supabaseUrl = 'https://vqvwnsbjvgsrynmwlzqj.supabase.co';
+export const publishableKey = 'sb_publishable_MLjvxGI3jkPfkC-8q9l5AQ_KOOoLPpm';
