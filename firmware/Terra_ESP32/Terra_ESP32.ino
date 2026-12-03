@@ -5,8 +5,8 @@
   Comando da bomba: GPIO26 -> interface de potencia VALIDADA.
   Nunca conectar o motor diretamente a um GPIO.
 
-  A montagem das fotos ainda nao foi validada. Por isso, a bomba fica
-  BLOQUEADA por padrao. O modo automatico pode ser observado pelo LED.
+  Saida da bomba habilitada por solicitacao do responsavel pelo projeto.
+  Conferir a etapa de potencia antes de energizar a bomba.
   Monitor Serial: 115200 baud, final de linha "Nova linha".
   Comandos: ajuda, status, auto, parar, led, manual 1..3.
 */
@@ -18,9 +18,9 @@ constexpr uint8_t PINO_SENSOR = 34;
 constexpr uint8_t PINO_LED = 18;
 constexpr uint8_t PINO_BOMBA = 26;
 
-// Alterar para true SOMENTE depois de conferir MOSFET/driver, diodo,
-// fonte da bomba e GND comum. Este firmware nao valida essa montagem.
-constexpr bool HABILITAR_BOMBA = false;
+// Saida fisica habilitada. Conferir MOSFET/driver, diodo, fonte e GND comum.
+// A validacao fisica da montagem deve preceder sua energizacao.
+constexpr bool HABILITAR_BOMBA = true;
 
 // Interface de potencia prevista: HIGH liga, LOW desliga.
 // Nao usar diretamente com modulos ativos em LOW sem adaptar o firmware.
