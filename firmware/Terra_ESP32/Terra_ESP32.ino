@@ -8,7 +8,7 @@
   A montagem das fotos ainda nao foi validada. Por isso, a bomba fica
   BLOQUEADA por padrao. O modo automatico pode ser observado pelo LED.
   Monitor Serial: 115200 baud, final de linha "Nova linha".
-  Comandos: ajuda, status, seco, umido, auto, parar, led, manual 1..3.
+  Comandos: ajuda, status, auto, parar, led, manual 1..3.
 */
 
 #include <stdint.h>
@@ -33,7 +33,7 @@ constexpr uint32_t INTERVALO_LEITURA_MS = 200;
 constexpr uint32_t INTERVALO_LOG_MS = 1000;
 constexpr int ADC_MIN_VALIDO = 30;
 constexpr int ADC_MAX_VALIDO = 4065;
-constexpr int DIFERENCA_MIN_CALIBRACAO = 150;
+constexpr int LIMIAR_ADC_UMIDADE = 3300;
 
 // Logica independente do hardware; tambem usada nos testes locais.
 enum class EstadoTerra { PARADO, AGUARDANDO, IRRIGANDO, ABSORVENDO, BLOQUEADO };
@@ -97,41 +97,22 @@ inline bool adcValido(int adc) {
   return adc >= ADC_MIN_VALIDO && adc <= ADC_MAX_VALIDO;
 }
 
-inline bool calibracaoValida(int seco, int umido) {
-  int diferenca = seco - umido;
-  if (diferenca < 0) diferenca = -diferenca;
-  return adcValido(seco) && adcValido(umido) &&
-         diferenca >= DIFERENCA_MIN_CALIBRACAO;
-}
-
-inline int percentualUmidade(int adc, int seco, int umido) {
-  if (!calibracaoValida(seco, umido)) return -1;
-  int32_t valor = int32_t(adc - seco) * 100 / (umido - seco);
-  if (valor < 0) return 0;
-  if (valor > 100) return 100;
-  return int(valor);
+// Indice de classificacao: 0=seco, 50=limite, 100=umido.
+// Este indice codifica a regra ADC, sem estimar agua volumetrica no solo.
+inline int percentualUmidade(int adc) {
+  if (!adcValido(adc)) return -1;
+  if (adc < LIMIAR_ADC_UMIDADE) return 100;
+  if (adc > LIMIAR_ADC_UMIDADE) return 0;
+  return 50;
 }
 
 #ifndef TERRA_HOST_TEST
 #include <Arduino.h>
-#include <Preferences.h>
 #include "terra_network.h"
 
-constexpr uint32_t CAL_MAGIC = 0x54455231;
-struct CalibracaoSalva {
-  uint32_t magic;
-  int32_t seco;
-  int32_t umido;
-};
-
-Preferences memoria;
 ControleTerra controle;
-CalibracaoSalva calibracao = {CAL_MAGIC, -1, -1};
-int secoPendente = -1;
-int umidoPendente = -1;
 int adcAtual = -1;
 int umidadeAtual = -1;
-bool nvsDisponivel = false;
 bool ledTeste = false;
 bool manualAtivo = false;
 uint32_t inicioManual = 0;
@@ -195,8 +176,10 @@ int lerSensor() {
 
 void imprimirStatus() {
   Serial.printf("ADC=%d | ", adcAtual);
-  if (umidadeAtual < 0) Serial.print("Umidade=SEM CALIBRACAO | ");
-  else Serial.printf("Umidade=%d%% (indice relativo) | ", umidadeAtual);
+  const char* classificacao = umidadeAtual < 0 ? "LEITURA INVALIDA" :
+    adcAtual < LIMIAR_ADC_UMIDADE ? "UMIDO" :
+    adcAtual > LIMIAR_ADC_UMIDADE ? "SECO" : "LIMITE";
+  Serial.printf("Solo=%s | Limiar ADC=%d | ", classificacao, LIMIAR_ADC_UMIDADE);
   Serial.printf("Estado=%s | Comando=%s | Saida fisica=%s | Ciclos=%u\n",
     nomeEstado(), (manualAtivo || controle.bombaSolicitada()) ? "LIGAR" : "DESLIGAR",
     HABILITAR_BOMBA ? ((manualAtivo || controle.bombaSolicitada()) ? "HIGH" : "LOW") : "BLOQUEADA (LOW)",
@@ -205,49 +188,15 @@ void imprimirStatus() {
 
 void ajuda() {
   Serial.println("\nTERRA | Comandos, um por linha:");
-  Serial.println("seco   : registrar solo seco como referencia 0%");
-  Serial.println("umido  : registrar solo bem umido, drenado, como referencia 100%");
-  Serial.println("auto   : iniciar controle; exige calibracao valida");
+  Serial.println("auto   : iniciar controle; exige leitura valida");
   Serial.println("parar  : desligar comando e LED imediatamente");
   Serial.println("manual 1..3 : pulso manual por 1 a 3 segundos");
   Serial.println("led    : alternar LED para testar sua ligacao, com controle parado");
   Serial.println("status : mostrar leitura e estado");
   Serial.println("ajuda  : mostrar esta lista");
-  Serial.println("A calibracao usa o PAR seco/umido da mesma sessao.");
-  Serial.println("Valores validos sao salvos na memoria do ESP32.");
-  Serial.println("Com bomba habilitada e sensor calibrado, o modo automatico aguarda previsao apos reiniciar.");
-}
-
-void registrarCalibracao(bool seco) {
-  pararTudo(); // nenhuma coleta de calibracao e feita irrigando
-  int32_t soma = 0;
-  for (int i = 0; i < 20; ++i) {
-    soma += lerSensor();
-    delay(5);
-  }
-  const int valor = soma / 20;
-  adcAtual = valor;
-  if (!adcValido(valor)) {
-    Serial.println("Leitura perto do limite do ADC. Confira sensor, AOUT e alimentacao.");
-    return;
-  }
-  if (seco) secoPendente = valor;
-  else umidoPendente = valor;
-  Serial.printf("Referencia %s coletada: ADC=%d\n", seco ? "SECO" : "UMIDO", valor);
-  if (secoPendente < 0 || umidoPendente < 0) {
-    Serial.println("Agora colete a outra referencia; o par anterior continua preservado.");
-    return;
-  }
-  if (!calibracaoValida(secoPendente, umidoPendente)) {
-    Serial.println("Referencias muito proximas. Repita seco e umido em condicoes distintas.");
-    return;
-  }
-  calibracao = {CAL_MAGIC, secoPendente, umidoPendente};
-  const bool salvo = nvsDisponivel &&
-    memoria.putBytes("calibracao", &calibracao, sizeof(calibracao)) == sizeof(calibracao);
-  secoPendente = umidoPendente = -1;
-  Serial.println(salvo ? "Calibracao concluida e salva." :
-    "Calibracao valida apenas nesta sessao: falha ao salvar na memoria.");
+  Serial.println("ADC menor que 3300: UMIDO; maior que 3300: SECO.");
+  Serial.println("ADC igual a 3300: LIMITE, sem iniciar uma nova rega.");
+  Serial.println("Com bomba habilitada, o automatico aguarda leitura e previsao validas.");
 }
 
 void processarComando() {
@@ -274,15 +223,14 @@ void processarComando() {
       atualizarSaidas();
       Serial.println("TERRA MANUAL INICIADO");
     }
-  } else if (linha == "seco" || linha == "umido") {
-    registrarCalibracao(linha == "seco");
+
   } else if (linha == "auto") {
     pararTudo();
     adcAtual = lerSensor();
-    if (!calibracaoValida(calibracao.seco, calibracao.umido) || !adcValido(adcAtual)) {
+    if (!adcValido(adcAtual)) {
       Serial.println("TERRA AUTO REJEITADO");
     } else {
-      umidadeAtual = percentualUmidade(adcAtual, calibracao.seco, calibracao.umido);
+      umidadeAtual = percentualUmidade(adcAtual);
       controle.iniciar(millis());
       if (pausaManual && uint32_t(millis() - fimManual) < PAUSA_ABSORCAO_MS) {
         controle.estado = EstadoTerra::ABSORVENDO;
@@ -341,22 +289,14 @@ void setup() {
   analogSetPinAttenuation(PINO_SENSOR, ADC_11db);
   Serial.begin(115200);
   linha.reserve(49);
-  nvsDisponivel = memoria.begin("terra", false);
-  CalibracaoSalva salva = {};
-  if (nvsDisponivel && memoria.getBytesLength("calibracao") == sizeof(salva) &&
-      memoria.getBytes("calibracao", &salva, sizeof(salva)) == sizeof(salva) &&
-      salva.magic == CAL_MAGIC && calibracaoValida(salva.seco, salva.umido)) {
-    calibracao = salva;
-  }
   const int adcInicial = lerSensor();
-  if (HABILITAR_BOMBA && adcValido(adcInicial) && calibracaoValida(calibracao.seco, calibracao.umido)) {
+  if (HABILITAR_BOMBA && adcValido(adcInicial)) {
     controle.iniciar(millis());
   } else controle.parar(millis());
   if (WIFI_SSID[0]) xTaskCreate(tarefaRede, "terra-rede", 12288, nullptr, 1, nullptr);
   Serial.println("\nTERRA | ESP32 | 34=sensor; 18=LED; 26=comando da bomba");
-  Serial.println(HABILITAR_BOMBA ? "Saida fisica habilitada. Automacao exige calibracao e previsao valida." :
+  Serial.println(HABILITAR_BOMBA ? "Saida fisica habilitada. Automacao exige leitura e previsao validas." :
     "Saida da bomba BLOQUEADA por configuracao. GPIO26 fica em LOW.");
-  if (!nvsDisponivel) Serial.println("NVS indisponivel: calibracao nao persistira.");
   ajuda();
 }
 
@@ -366,7 +306,7 @@ void loop() {
   if (uint32_t(agora - ultimaLeitura) >= INTERVALO_LEITURA_MS) {
     ultimaLeitura = agora;
     adcAtual = lerSensor();
-    umidadeAtual = percentualUmidade(adcAtual, calibracao.seco, calibracao.umido);
+    umidadeAtual = percentualUmidade(adcAtual);
   }
   const EstadoTerra anterior = controle.estado;
   const bool leituraValida = adcValido(adcAtual) && umidadeAtual >= 0;
