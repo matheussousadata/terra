@@ -9,6 +9,38 @@ let statusTimer;
 let handshakeTimer;
 let lastStatus = '';
 let duration = '1';
+let stateTimer;
+let deviceState = { on: null, led: null, mode: '', remainingMs: 0, gpioLed: 18 };
+
+export function getPumpState() {
+  return { ...deviceState, connected: Boolean(port?.writable) };
+}
+
+function publishState(next) {
+  deviceState = next;
+  document.dispatchEvent(new CustomEvent('terra-pump-state', { detail: getPumpState() }));
+}
+
+function confirmState(next) {
+  ready = true;
+  clearTimeout(handshakeTimer);
+  clearTimeout(stateTimer);
+  publishState(next);
+  stateTimer = setTimeout(() => {
+    ready = false;
+    publishState({ ...deviceState, on: null, led: null, remainingMs: 0 });
+    show('O ESP32 deixou de confirmar o estado. Consulte o estado ou reconecte o USB.');
+  }, 6000);
+}
+
+function displayState() {
+  const pump = document.querySelector('#pump-on-state');
+  if (!pump) return;
+  pump.textContent = deviceState.on == null ? 'Aguardando estado' : deviceState.on ? 'Ligada' : 'Desligada';
+  document.querySelector('#pump-led-state').textContent = deviceState.led == null ? 'Aguardando estado' : deviceState.led ? 'Aceso' : 'Apagado';
+  const remaining = deviceState.remainingMs > 0 ? ' · ' + (deviceState.remainingMs / 1000).toFixed(1) + ' s restantes' : '';
+  document.querySelector('#pump-mode-state').textContent = deviceState.mode + remaining;
+}
 
 function clearPending() {
   if (pending) clearTimeout(pending.timeout);
@@ -20,6 +52,7 @@ function show(text = message) {
   const status = document.querySelector('#pump-status');
   if (!status) return;
   status.textContent = message;
+  displayState();
   const connected = Boolean(port?.writable);
   document.querySelector('#pump-connect').disabled = busy || connected || !navigator.serial;
   document.querySelector('#pump-disconnect').disabled = !connected || busy;
@@ -33,6 +66,18 @@ function show(text = message) {
 }
 
 function acknowledge(line) {
+  if (line.startsWith('TERRA ESTADO ')) {
+    let data;
+    try { data = JSON.parse(line.slice('TERRA ESTADO '.length)); } catch { return; }
+    if (data?.versao !== 2 || typeof data.bomba !== 'boolean' || typeof data.led !== 'boolean' ||
+        data.bomba !== data.led || typeof data.modo !== 'string' ||
+        !Number.isFinite(data.restanteMs) || data.restanteMs < 0 || data.restanteMs > 3000 ||
+        !Number.isInteger(data.gpioLed) || data.gpioLed < 0 || data.gpioLed > 39) return;
+    const first = !ready;
+    confirmState({ on: data.bomba, led: data.led, mode: data.modo, remainingMs: data.restanteMs, gpioLed: data.gpioLed });
+    show(first ? 'ESP32 conectado. O estado da bomba e do LED é confirmado pelo dispositivo.' : message);
+    return;
+  }
   if (line.startsWith('ADC=')) {
     lastStatus = line;
     if (!ready) {
@@ -43,10 +88,10 @@ function acknowledge(line) {
     return;
   }
   const states = {
-    'TERRA MANUAL INICIADO': 'Pulso confirmado pelo ESP32. O timer local fará o desligamento.',
-    'TERRA MANUAL ENCERRADO': 'Pulso encerrado pelo ESP32.',
+    'TERRA MANUAL INICIADO': 'Bomba e LED acionados pelo ESP32. O timer local fará o desligamento.',
+    'TERRA MANUAL ENCERRADO': 'Timer encerrado. Bomba e LED desligados pelo ESP32.',
     'TERRA MANUAL REJEITADO': 'O firmware antigo recusou o pulso. Confira o estado abaixo e grave a revisão com controle manual por timer.',
-    'TERRA PARADA': 'Bomba desligada e automação pausada.',
+    'TERRA PARADA': 'Bomba e LED desligados. Automação pausada.',
     'TERRA AUTO': 'Automação retomada. A bomba aguarda leitura e previsão válidas.',
     'TERRA AUTO REJEITADO': 'O ESP32 precisa de uma leitura válida do sensor.'
   };
@@ -72,6 +117,7 @@ function clearConnectionTimers() {
   clearTimeout(bootTimer);
   clearInterval(statusTimer);
   clearTimeout(handshakeTimer);
+  clearTimeout(stateTimer);
 }
 
 async function readReplies(serialPort) {
@@ -98,6 +144,7 @@ async function readReplies(serialPort) {
       port = undefined;
       ready = false;
       lastStatus = '';
+      publishState({ ...deviceState, on: null, led: null, mode: '', remainingMs: 0 });
       try { await serialPort.close(); } catch { /* O dispositivo pode já ter fechado. */ }
       show('USB desconectado. O ESP32 mantém o timer local de qualquer pulso iniciado.');
     }
@@ -125,6 +172,7 @@ async function connect() {
   busy = true;
   ready = false;
   lastStatus = '';
+  publishState({ ...deviceState, on: null, led: null, mode: '', remainingMs: 0 });
   show('Selecione a porta COM3 do ESP32.');
   try {
     const selected = await navigator.serial.requestPort();
@@ -187,8 +235,12 @@ async function send(command, prefix) {
 }
 
 export function pumpControls() {
-  return '<section class="panel"><h2>Controle da bomba</h2>' +
+  return '<section class="panel"><h2>Controle da bomba / LED</h2>' +
     '<p class="sub">Conecte o cabo USB neste computador e feche a Arduino IDE para liberar a COM3.</p>' +
+    '<dl class="forecast-stats" aria-label="Estado confirmado pelo ESP32" aria-live="polite">' +
+    '<div><dt>Bomba</dt><dd id="pump-on-state">Aguardando estado</dd></div>' +
+    '<div><dt>LED</dt><dd id="pump-led-state">Aguardando estado</dd></div></dl>' +
+    '<p class="sub" id="pump-mode-state"></p>' +
     '<div class="form-stack"><div class="form-row">' +
     '<label for="pump-duration">Duração do pulso<select id="pump-duration"><option value="1">1 segundo</option>' +
     '<option value="2">2 segundos</option><option value="3">3 segundos</option></select></label></div>' +
