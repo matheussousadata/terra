@@ -97,6 +97,21 @@ inline bool adcValido(int adc) {
   return adc >= ADC_MIN_VALIDO && adc <= ADC_MAX_VALIDO;
 }
 
+inline const char* bloqueioManual(EstadoTerra estado, bool ativo, bool habilitado,
+                                 int adc, bool pausa, uint32_t desdeFim) {
+  if (!habilitado) return "SAIDA_DESABILITADA";
+  if (!adcValido(adc)) return "SENSOR_INVALIDO";
+  if (ativo || estado == EstadoTerra::IRRIGANDO) return "BOMBA_EM_USO";
+  if (estado == EstadoTerra::BLOQUEADO) return "CONTROLE_BLOQUEADO";
+  if (estado == EstadoTerra::ABSORVENDO ||
+      (pausa && desdeFim < PAUSA_ABSORCAO_MS)) return "PAUSA_ABSORCAO";
+  return nullptr;
+}
+
+inline bool fimPulsoManual(uint32_t agora, uint32_t inicio, uint32_t duracao, int adc) {
+  return !adcValido(adc) || uint32_t(agora - inicio) >= duracao;
+}
+
 // Indice de classificacao: 0=seco, 50=limite, 100=umido.
 // Este indice codifica a regra ADC, sem estimar agua volumetrica no solo.
 inline int percentualUmidade(int adc) {
@@ -207,19 +222,19 @@ void processarComando() {
     Serial.println("TERRA PARADA");
   } else if (linha.startsWith("manual ")) {
     const uint32_t agora = millis();
-    if (linha.length() != 8 || linha[7] < '1' || linha[7] > '3' ||
-        manualAtivo || controle.estado == EstadoTerra::IRRIGANDO ||
-        controle.estado == EstadoTerra::ABSORVENDO ||
-        controle.estado == EstadoTerra::BLOQUEADO ||
-        (pausaManual && uint32_t(agora - fimManual) < PAUSA_ABSORCAO_MS) ||
-        !HABILITAR_BOMBA || !adcValido(adcAtual) || umidadeAtual < 0 ||
-        umidadeAtual >= UMIDADE_DESLIGAR) {
-      Serial.println("TERRA MANUAL REJEITADO");
+    const bool duracaoValida = linha.length() == 8 && linha[7] >= '1' && linha[7] <= '3';
+    const char* motivo = duracaoValida
+      ? bloqueioManual(controle.estado, manualAtivo, HABILITAR_BOMBA, adcAtual,
+                       pausaManual, uint32_t(agora - fimManual))
+      : "DURACAO_INVALIDA";
+    if (motivo) {
+      Serial.printf("TERRA MANUAL REJEITADO: %s\n", motivo);
     } else {
       controle.parar(agora);
       inicioManual = agora;
       duracaoManual = uint32_t(linha[7] - '0') * 1000;
       manualAtivo = true;
+      ledTeste = false;
       atualizarSaidas();
       Serial.println("TERRA MANUAL INICIADO");
     }
@@ -310,8 +325,7 @@ void loop() {
   }
   const EstadoTerra anterior = controle.estado;
   const bool leituraValida = adcValido(adcAtual) && umidadeAtual >= 0;
-  if (manualAtivo && (!leituraValida || umidadeAtual >= UMIDADE_DESLIGAR ||
-                     uint32_t(agora - inicioManual) >= duracaoManual)) {
+  if (manualAtivo && fimPulsoManual(agora, inicioManual, duracaoManual, adcAtual)) {
     pararTudo();
     Serial.println("TERRA MANUAL ENCERRADO");
   }
