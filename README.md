@@ -17,10 +17,10 @@ O painel abre com leituras demonstrativas. A aba Irrigação permite testar umid
 ## Telemetria real
 
 - `supabase/schema.sql` é a migração inicial, já aplicada no projeto configurado. Execute-a uma única vez ao configurar outro projeto.
-- Crie uma conta técnica exclusiva da estação em **Authentication → Users** no Supabase. A estação e o painel usam essa conta para envio e consulta. Contas diferentes não veem as leituras umas das outras. Use IDs de dispositivo distintos se houver mais de uma estação na mesma conta.
+- Crie uma conta técnica exclusiva da estação em **Authentication → Users** no Supabase. A estação usa essa conta somente para envio autenticado. A telemetria dos últimos sete dias é pública, com acesso restrito às colunas de medição, identificador do dispositivo e horário. Use IDs de dispositivo distintos se houver mais de uma estação na mesma conta.
 - No firmware, configure a URL do projeto, a chave publicável e as credenciais específicas da estação fora do código versionado. Autentique com `POST /auth/v1/token?grant_type=password` usando a chave no cabeçalho `apikey` e o e-mail e senha no corpo JSON. Renove o acesso com `grant_type=refresh_token`. Use HTTPS com verificação TLS.
 - Envie as leituras para `POST /rest/v1/terra_readings`. Envie a chave publicável no cabeçalho `apikey`, o token da sessão em `Authorization: Bearer …` e `Content-Type: application/json`. O banco registra o proprietário e o horário de recebimento automaticamente. Se o firmware repetir envios, envie um UUID estável no campo opcional `id` e use `Prefer: resolution=ignore-duplicates`.
-- No dashboard, selecione **Conectar sensores** e entre com a conta da estação. O painel consulta as 1.000 leituras mais recentes dos últimos sete dias, atualizadas a cada 15 s enquanto a aba estiver visível. A sessão da interface dura até encerrar ou recarregar a página.
+- Abra o dashboard. O painel consulta as 1.000 leituras mais recentes dos últimos sete dias, atualizadas a cada 15 s enquanto a aba estiver visível.
 
 ```json
 {
@@ -40,6 +40,6 @@ Apenas `device_id` e `soil_pct` são obrigatórios. Umidade é percentual de 0 a
 
 A orientação compara a meta do solo com a leitura recente e a previsão. Os limiares de 20% (solo muito seco), 65% (pico horário) e 1 mm (volume previsto em seis horas) são parâmetros didáticos configurados no código. O painel não envia comandos à bomba.
 
-Para habilitar **Analisar com Gemini**, gere uma chave em [Google AI Studio](https://aistudio.google.com/app/apikey) em um projeto no plano gratuito e defina `GEMINI_API_KEY` em **Vercel → Settings → Environment Variables → Production**. Publique uma nova versão após salvar. O endpoint exige uma sessão Supabase e a interface usa a leitura recente. Somente os valores de umidade, meta, probabilidade e volume previstos, mais a orientação derivada, são enviados ao Gemini. Confira a [política de uso de dados e preços do plano](https://ai.google.dev/gemini-api/docs/pricing).
+Para habilitar **Analisar com Gemini**, gere uma chave em [Google AI Studio](https://aistudio.google.com/app/apikey) em um projeto no plano gratuito e defina `GEMINI_API_KEY` em **Vercel → Settings → Environment Variables → Production**. Publique uma nova versão após salvar. O endpoint funciona sem login e usa uma cota global de 20 solicitações por dia em UTC. Configure também `TERRA_ANALYSIS_TOKEN` como segredo de produção e armazene apenas seu SHA-256 em `terra_private.analysis_quota.token_hash`. O painel aceita a leitura recente ou usa uma leitura identificada como simulação. Somente os valores de umidade, meta, probabilidade e volume previstos, mais a orientação derivada, são enviados ao Gemini. Confira a [política de uso de dados e preços do plano](https://ai.google.dev/gemini-api/docs/pricing).
 
 A interface pode rodar com o servidor estático descrito acima. Para testar os endpoints locais junto com a interface, execute `vercel dev` na raiz com a CLI da Vercel.

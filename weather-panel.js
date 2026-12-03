@@ -52,10 +52,10 @@ export function weatherPanel({ weather, analysis, row, live, threshold, advice, 
   const comparison = '<section class="panel recommendation"><div><h2>Solo × previsão de chuva</h2><p class="sub">' +
     soilDetail + '</p></div><div class="status-box ' + (advice.warning ? 'warning' : '') + '"><h3>' +
     advice.title + '</h3><p>' + advice.detail + '</p></div></section>';
-  const aiAvailable = analysis.enabled && live && row && !staleReading(row, live) && forecast;
+  const aiAvailable = analysis.enabled && row && !staleReading(row, live) && forecast;
   const aiStatus = analysis.enabled === null ? 'Verificando a integração…' : !analysis.enabled ?
-    'Integração com Gemini aguardando configuração.' : !live ? 'Conecte sua conta para gerar uma análise com as leituras do sensor.' :
-      !aiAvailable ? 'A análise precisa de uma leitura recente e uma previsão disponível.' : 'Gere uma explicação com a leitura e a previsão atuais.';
+    'Integração com Gemini aguardando configuração.' :
+      !aiAvailable ? 'A análise precisa de uma leitura recente e uma previsão disponível.' : live ? 'Gere uma explicação com a leitura e a previsão atuais.' : 'Teste o Gemini com umidade simulada e a previsão atual.';
   const aiButton = aiAvailable ? '<button id="analyze-rain" class="button primary"' +
     (analysis.busy ? ' disabled' : '') + '>' + (analysis.busy ? 'Analisando…' : 'Analisar com Gemini') + '</button>' : '';
   const aiResult = analysis.result ? '<div class="status-box"><h3>Análise gerada</h3><p>' +

@@ -7,23 +7,23 @@ const within = (value, min, max) => Number.isFinite(value) && value >= min && va
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const key = process.env.GEMINI_API_KEY;
-  if (req.method === 'GET') return res.status(200).json({ enabled: Boolean(key) });
+  const quotaToken = process.env.TERRA_ANALYSIS_TOKEN;
+  if (req.method === 'GET') return res.status(200).json({ enabled: Boolean(key && quotaToken) });
   if (req.method !== 'POST') return res.setHeader('Allow', 'GET, POST').status(405).json({ error: 'Método inválido.' });
-  if (!key) return res.status(503).json({ error: 'A integração com Gemini aguarda configuração na Vercel.' });
-  const authorization = req.headers.authorization;
-  if (typeof authorization !== 'string' || !/^Bearer [\w.-]{20,4096}$/.test(authorization)) {
-    return res.status(401).json({ error: 'Conecte uma conta do Terra para analisar.' });
-  }
+  if (!key || !quotaToken) return res.status(503).json({ error: 'A integração com Gemini aguarda configuração na Vercel.' });
   const { soil, threshold, peak, total } = req.body ?? {};
   if (!within(soil, 0, 100) || !within(threshold, 15, 65) || !within(peak, 0, 100) || !within(total, 0, 500)) {
     return res.status(400).json({ error: 'A análise exige uma leitura recente e uma previsão válida.' });
   }
   try {
-    const user = await fetch(supabaseUrl + '/auth/v1/user', {
-      headers: { apikey: publishableKey, Authorization: authorization },
+    const quota = await fetch(supabaseUrl + '/rest/v1/rpc/terra_claim_analysis', {
+      method: 'POST',
+      headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: quotaToken }),
       signal: AbortSignal.timeout(5000)
     });
-    if (!user.ok) return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente no Terra.' });
+    if (!quota.ok) return res.status(503).json({ error: 'Controle de cota temporariamente indisponível.' });
+    if (!(await quota.json())) return res.status(429).json({ error: 'Limite diário de análises atingido. A orientação por regras continua disponível.' });
 
     const advice = irrigationAdvice({ soil, threshold, rain: { peak, total } });
     const prompt = [

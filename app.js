@@ -1,5 +1,5 @@
 import { moistureChart } from './chart.js';
-import { getAccessToken, readTelemetry, signIn, signOut } from './telemetry.js';
+import { readTelemetry } from './telemetry.js';
 import { irrigationAdvice } from './irrigation-rules.js';
 import { currentForecast, currentTemperature, staleReading, terraApi, weatherPanel } from './weather-panel.js';
 
@@ -37,7 +37,7 @@ function preferences() {
 }
 const saved = preferences();
 const state = {
-  live: false, readings: [], connection: 0, busy: false, error: '', lastSync: null,
+  live: false, readings: [], busy: false, error: '', lastSync: null,
   range: 24, device: '', threshold: clamp(saved.threshold, 15, 65, 35),
   duration: clamp(saved.duration, 5, 120, 20),
   events: Array.isArray(saved.events) ? saved.events.filter(e => typeof e?.text === 'string' && Number.isFinite(e.at)).slice(0, 30) : []
@@ -207,8 +207,8 @@ function exportCsv(rows) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 function telemetry(filtered) {
-  const refreshButton = state.live ? '<button class="button compact" id="refresh"' + (state.busy ? ' disabled' : '') + '>' +
-    icon('refresh') + (state.busy ? 'Atualizando' : 'Atualizar') + '</button>' : '';
+  const refreshButton = '<button class="button compact" id="refresh"' + (state.busy ? ' disabled' : '') + '>' +
+    icon('refresh') + (state.busy ? 'Atualizando' : 'Atualizar') + '</button>';
   const controls = deviceSelect() + refreshButton;
   return hero('Telemetria', 'Consulte o histórico de leituras e exporte os dados por período.', 'Histórico de sensores') +
     (controls ? '<div class="header-actions">' + controls + '</div>' : '') + chartCard(filtered) + readTable(filtered);
@@ -239,9 +239,8 @@ function devices() {
     return '<article class="device">' + tile('chip') + '<h3>' + safeText(device) + '</h3><p class="sub">' +
       status + '<br>Última leitura · ' + date.format(row.at) + '</p></article>';
   }).join('');
-  const action = '<button class="button compact" id="devices-connection">' + (state.live ? 'Encerrar sessão' : 'Conectar sensores') + '</button>';
   return hero('Dispositivos', 'Veja os sensores que enviaram leituras para o projeto Terra.', 'Rede IoT') +
-    '<section class="panel">' + panelHeader('Estações ESP32', state.live ? 'Dispositivos da sua conta nos últimos 7 dias' : 'Estação cadastrada para demonstração', action) +
+    '<section class="panel">' + panelHeader('Estações ESP32', state.live ? 'Estações com leituras nos últimos 7 dias' : 'Aguardando leituras reais · estação de demonstração') +
     (cards ? '<div class="device-grid">' + cards + '</div>' : '<p class="sub">Nenhum dispositivo enviou leituras para esta conta.</p>') + '</section>';
 }
 function updateSimulation() {
@@ -265,7 +264,6 @@ function render() {
   $('#source-pill span').textContent = state.live ? 'Sensores' : 'Simulação';
   $('#side-mode-title').textContent = state.live ? 'Telemetria IoT' : 'Ambiente de teste';
   $('#side-mode-description').textContent = state.live ? 'Leituras do Supabase' : 'Dados simulados';
-  $('#connection').innerHTML = icon('link') + (state.live ? 'Sair da conta' : 'Conectar sensores');
   document.querySelectorAll('[data-page]').forEach(link => {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -283,7 +281,6 @@ function render() {
   $('#device-select')?.addEventListener('change', event => { state.device = event.target.value; resetAnalysis(); render(); $('#device-select')?.focus(); });
   $('#refresh')?.addEventListener('click', () => sync(true));
   $('#export')?.addEventListener('click', () => { exportCsv(filtered); toast('CSV exportado.'); });
-  $('#devices-connection')?.addEventListener('click', connection);
   $('#weather-city')?.addEventListener('input', event => { weather.draft = event.target.value; });
   $('#weather-city-form')?.addEventListener('submit', event => {
     event.preventDefault();
@@ -352,23 +349,23 @@ async function loadWeather(city) {
 
 async function analyzeRain(row) {
   const forecast = currentForecast(weather);
-  if (analysis.busy || !state.live || !row || !forecast || staleReading(row, state.live)) return;
+  if (analysis.busy || !row || !forecast || staleReading(row, state.live)) return;
   const request = ++analysis.request;
   const threshold = state.threshold;
+  const live = state.live;
   Object.assign(analysis, { busy: true, error: '', result: null });
   render();
   try {
-    const token = await getAccessToken();
     if (request !== analysis.request) return;
     const { summary } = await terraApi('/api/analysis', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ soil: row.soil, threshold, peak: forecast.peak, total: forecast.total })
     });
     if (request !== analysis.request) return;
     analysis.result = {
       summary,
-      context: forecast.place + ' · Leitura de ' + date.format(row.at) + ' · Solo ' + fmt(row.soil, '%') + ' · Meta ' + fmt(threshold, '%')
+      context: forecast.place + (live ? ' · Leitura de ' : ' · Simulação de ') + date.format(row.at) + ' · Solo ' + fmt(row.soil, '%') + ' · Meta ' + fmt(threshold, '%')
     };
   } catch (error) {
     if (request !== analysis.request) return;
@@ -382,13 +379,13 @@ async function analyzeRain(row) {
 }
 
 async function sync(manual = false) {
-  if (!state.live || state.busy) return;
-  const connection = state.connection;
+  if (state.busy) return;
   state.busy = true;
   if (manual) render();
   try {
     const rows = await readTelemetry();
-    if (connection !== state.connection) return;
+    if (state.live !== Boolean(rows.length)) resetAnalysis();
+    state.live = Boolean(rows.length);
     state.readings = rows;
     if (!rows.some(row => row.device === state.device)) {
       const nextDevice = rows[0]?.device || '';
@@ -399,60 +396,15 @@ async function sync(manual = false) {
     state.error = '';
     if (manual) toast('Leituras atualizadas.');
   } catch {
-    if (connection !== state.connection) return;
     state.error = state.lastSync ? 'A atualização falhou. O painel mostra os últimos dados recebidos.' :
-      'Não foi possível consultar o Supabase. Atualize na aba Telemetria ou tente entrar novamente.';
+      'Não foi possível consultar o Supabase. Exibindo dados de demonstração até a conexão voltar.';
   } finally {
-    if (connection === state.connection) {
-      state.busy = false;
-      if (manual || !['irrigacao', 'clima'].includes(currentPage()) ||
-        (currentPage() === 'clima' && document.activeElement?.id !== 'weather-city')) render();
-    }
+    state.busy = false;
+    if (manual || !['irrigacao', 'clima'].includes(currentPage()) ||
+      (currentPage() === 'clima' && document.activeElement?.id !== 'weather-city')) render();
   }
 }
-function connection() {
-  if (state.live) {
-    signOut();
-    resetAnalysis();
-    Object.assign(state, { live: false, readings: [], device: '', error: '', lastSync: null, busy: false });
-    state.connection++;
-    render();
-    toast('Sessão encerrada. Exibindo dados simulados.');
-    return;
-  }
-  $('#form-error').hidden = true;
-  $('#login-dialog').showModal();
-}
-
 document.querySelectorAll('[data-icon]').forEach(node => node.insertAdjacentHTML('afterbegin', icon(node.dataset.icon)));
-$('#connection').addEventListener('click', connection);
-$('#close-login').addEventListener('click', () => $('#login-dialog').close());
-$('#login-dialog').addEventListener('cancel', event => {
-  if ($('#sign-in').disabled) event.preventDefault();
-});
-$('#login-dialog').addEventListener('close', () => { $('#password').value = ''; });
-$('#login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const button = $('#sign-in');
-  button.disabled = true;
-  $('#close-login').disabled = true;
-  $('#form-error').hidden = true;
-  try {
-    await signIn($('#email').value.trim(), $('#password').value);
-    $('#login-dialog').close();
-    state.live = true;
-    state.device = '';
-    state.connection++;
-    render();
-    await sync();
-  } catch {
-    $('#form-error').textContent = 'A conexão falhou. Confira as credenciais da sua conta TERRA e tente novamente.';
-    $('#form-error').hidden = false;
-  } finally {
-    button.disabled = false;
-    $('#close-login').disabled = false;
-  }
-});
 $('#menu').addEventListener('click', () => updateMenu(!$('#sidebar').classList.contains('open')));
 document.addEventListener('keydown', event => { if (event.key === 'Escape') updateMenu(false); });
 document.querySelectorAll('nav a, .brand').forEach(link => link.addEventListener('click', () => updateMenu(false)));
@@ -466,6 +418,7 @@ window.addEventListener('hashchange', () => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 setInterval(() => { if (!document.hidden) sync(); }, 15000);
 render();
+sync();
 loadWeather(weather.city);
 terraApi('/api/analysis').then(data => { analysis.enabled = data.enabled === true; }).catch(() => {
   analysis.enabled = false;
